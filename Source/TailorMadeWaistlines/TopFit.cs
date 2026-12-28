@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using HarmonyLib;
 using RimWorld;
 using UnityEngine;
@@ -24,6 +25,33 @@ namespace TailorMadeWaistlines
         private static readonly System.Reflection.FieldInfo MatsField = AccessTools.Field(typeof(Graphic_Multi), "mats");
         private static readonly Dictionary<string, Graphic> Fitted = new Dictionary<string, Graphic>();
         private static readonly Dictionary<string, BodyPicture> Bodies = new Dictionary<string, BodyPicture>();
+        private static readonly Dictionary<string, GarmentRemap.RemapField> RemapFields = new Dictionary<string, GarmentRemap.RemapField>();
+
+        /// <summary>
+        /// Uses the geometric <see cref="GarmentRemap.RemapField"/> when present and valid;
+        /// falls back to <see cref="ClipToBody"/> otherwise so existing behavior is always preserved.
+        /// </summary>
+        internal static byte[] FitPixels(byte[] garment, int garmentWidth, int garmentHeight, byte[] body, int bodyWidth, int bodyHeight, GarmentRemap.RemapField field)
+        {
+            if (field != null)
+                return GarmentRemap.Warp(garment, garmentWidth, garmentHeight, field);
+            return ClipToBody(garment, garmentWidth, garmentHeight, body, bodyWidth, bodyHeight);
+        }
+
+        private static GarmentRemap.RemapField RemapFieldFor(WdiVisualProfile profile, string facing)
+        {
+            string key = profile.TextureKey + "_" + facing;
+            if (RemapFields.TryGetValue(key, out GarmentRemap.RemapField cached)) return cached;
+            GarmentRemap.RemapField loaded = null;
+            ModContentPack pack = LoadedModManager.GetMod<TailorMadeWaistlinesMod>()?.Content;
+            if (pack != null)
+            {
+                string path = Path.Combine(pack.RootDir, "RemapFields", key + ".vtwr");
+                GarmentRemap.TryLoadFromFile(path, out loaded);
+            }
+            RemapFields[key] = loaded;
+            return loaded;
+        }
 
         private sealed class BodyPicture
         {
@@ -92,7 +120,8 @@ namespace TailorMadeWaistlines
                 BodyPicture body = BodyFor(profile, Facings[i]);
                 if (texture == null || body == null) return null;
                 byte[] pixels = TrouserArt.Read(texture, out int width, out int height);
-                byte[] clipped = ClipToBody(pixels, width, height, body.Rgba, body.Width, body.Height);
+                GarmentRemap.RemapField field = RemapFieldFor(profile, Facings[i]);
+                byte[] clipped = FitPixels(pixels, width, height, body.Rgba, body.Width, body.Height, field);
                 var copy = new Material(mats[i]);
                 copy.mainTexture = TrouserArt.Build(clipped, width, height, "TMW_TopFit_" + name + "_" + Facings[i]);
                 fitted[i] = copy;
