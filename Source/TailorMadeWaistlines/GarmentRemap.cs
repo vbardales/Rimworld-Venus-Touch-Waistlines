@@ -150,6 +150,15 @@ namespace TailorMadeWaistlines
             return true;
         }
 
+        public static bool FacingFromName(string facingName, out byte facing)
+        {
+            if (string.Equals(facingName, "north", StringComparison.OrdinalIgnoreCase)) { facing = FacingNorth; return true; }
+            if (string.Equals(facingName, "east", StringComparison.OrdinalIgnoreCase)) { facing = FacingEast; return true; }
+            if (string.Equals(facingName, "south", StringComparison.OrdinalIgnoreCase)) { facing = FacingSouth; return true; }
+            facing = 0;
+            return false;
+        }
+
         public static bool TryLoadFromFile(string path, out RemapField field)
         {
             field = null;
@@ -164,6 +173,23 @@ namespace TailorMadeWaistlines
                 field = null;
                 return false;
             }
+        }
+
+        /// <summary>
+        /// Loads a <c>.vtwr</c> file only if its header <see cref="RemapField.ProfileKey"/> and
+        /// <see cref="RemapField.Facing"/> match the caller's expectation, preventing misplaced files
+        /// from silently warping a garment with the wrong body/facing field.
+        /// </summary>
+        public static bool TryLoadForProfile(string path, string expectedProfileKey, byte expectedFacing, out RemapField field)
+        {
+            field = null;
+            if (string.IsNullOrEmpty(expectedProfileKey) || expectedFacing > FacingSouth) return false;
+            if (!TryLoadFromFile(path, out RemapField candidate)) return false;
+            if (!string.Equals(candidate.ProfileKey, expectedProfileKey, StringComparison.Ordinal)
+                || candidate.Facing != expectedFacing)
+                return false;
+            field = candidate;
+            return true;
         }
 
         /// <summary>

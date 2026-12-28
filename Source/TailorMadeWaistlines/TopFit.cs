@@ -44,10 +44,10 @@ namespace TailorMadeWaistlines
             if (RemapFields.TryGetValue(key, out GarmentRemap.RemapField cached)) return cached;
             GarmentRemap.RemapField loaded = null;
             ModContentPack pack = LoadedModManager.GetMod<TailorMadeWaistlinesMod>()?.Content;
-            if (pack != null)
+            if (pack != null && GarmentRemap.FacingFromName(facing, out byte expectedFacing))
             {
                 string path = Path.Combine(pack.RootDir, "RemapFields", key + ".vtwr");
-                GarmentRemap.TryLoadFromFile(path, out loaded);
+                GarmentRemap.TryLoadForProfile(path, profile.TextureKey, expectedFacing, out loaded);
             }
             RemapFields[key] = loaded;
             return loaded;

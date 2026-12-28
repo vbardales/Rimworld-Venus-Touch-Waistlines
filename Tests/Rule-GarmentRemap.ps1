@@ -83,6 +83,8 @@ $fieldType = $asm.GetType('TailorMadeWaistlines.GarmentRemap+RemapField', $true)
 $encodeM = $remap.GetMethod('Encode')
 $tryDecodeM = $remap.GetMethod('TryDecode')
 $tryLoadM = $remap.GetMethod('TryLoadFromFile')
+$tryLoadForProfileM = $remap.GetMethod('TryLoadForProfile')
+$facingFromNameM = $remap.GetMethod('FacingFromName')
 $warpM = $remap.GetMethod('Warp')
 
 function New-Field([int]$g, [int16]$duQ, [int16]$dvQ, [byte]$flag) {
@@ -142,6 +144,31 @@ Assert-That 'Invalid grid cells output fully transparent' (-not [GarmentRemapTes
 # 6. Deterministic output across repeated calls
 [byte[]]$shifted2 = $warpM.Invoke($null, @($src, 32, 32, $shiftField))
 Assert-That 'Warp is deterministic' ([GarmentRemapTestHelper]::MaxDiff($shifted, $shifted2) -eq 0)
+
+# 6b. FacingFromName & TryLoadForProfile header validation (prevents misplaced .vtwr files)
+$fnNorth = [object[]]@('north', [byte]0)
+$fnBad = [object[]]@('west', [byte]0)
+$okNorth = [bool]$facingFromNameM.Invoke($null, $fnNorth)
+$okBad = [bool]$facingFromNameM.Invoke($null, $fnBad)
+Assert-That 'FacingFromName maps valid names and rejects unknown' ($okNorth -and $fnNorth[1] -eq 0 -and (-not $okBad))
+
+$tmpProfile = Join-Path ([IO.Path]::GetTempPath()) ("vtw_prof_test_" + [Guid]::NewGuid().ToString('N') + ".vtwr")
+try {
+    [IO.File]::WriteAllBytes($tmpProfile, $encoded)
+    $okMatchArgs = [object[]]@([string]$tmpProfile, 'Male', [byte]2, $null)
+    $okMatch = [bool]$tryLoadForProfileM.Invoke($null, $okMatchArgs)
+    Assert-That 'TryLoadForProfile accepts matching profile and facing' ($okMatch -and $null -ne $okMatchArgs[3])
+
+    $badProfArgs = [object[]]@([string]$tmpProfile, 'Female', [byte]2, $null)
+    $badProf = [bool]$tryLoadForProfileM.Invoke($null, $badProfArgs)
+    Assert-That 'TryLoadForProfile rejects mismatched profileKey' ((-not $badProf) -and $null -eq $badProfArgs[3])
+
+    $badFaceArgs = [object[]]@([string]$tmpProfile, 'Male', [byte]0, $null)
+    $badFace = [bool]$tryLoadForProfileM.Invoke($null, $badFaceArgs)
+    Assert-That 'TryLoadForProfile rejects mismatched facing' ((-not $badFace) -and $null -eq $badFaceArgs[3])
+} finally {
+    if (Test-Path -LiteralPath $tmpProfile) { Remove-Item -LiteralPath $tmpProfile -Force -ErrorAction SilentlyContinue }
+}
 
 # 7. Cross-language Python -> .vtwr -> C# TryLoadFromFile + Warp (synthetic, zero WDI assets)
 $exporter = Join-Path $ModRoot 'Art\work\transfer-proto\fable-crack\export_vtwr.py'
