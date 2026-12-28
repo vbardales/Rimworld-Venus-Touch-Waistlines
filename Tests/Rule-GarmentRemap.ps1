@@ -143,4 +143,28 @@ Assert-That 'Invalid grid cells output fully transparent' (-not [GarmentRemapTes
 [byte[]]$shifted2 = $warpM.Invoke($null, @($src, 32, 32, $shiftField))
 Assert-That 'Warp is deterministic' ([GarmentRemapTestHelper]::MaxDiff($shifted, $shifted2) -eq 0)
 
+# 7. Cross-language Python -> .vtwr -> C# TryLoadFromFile + Warp (synthetic, zero WDI assets)
+$exporter = Join-Path $ModRoot 'Art\work\transfer-proto\fable-crack\export_vtwr.py'
+$uvCmd = Get-Command uv -ErrorAction SilentlyContinue
+if ((Test-Path -LiteralPath $exporter) -and $uvCmd) {
+    $tmpVtwr = Join-Path ([IO.Path]::GetTempPath()) ("vtw_cross_test_" + [Guid]::NewGuid().ToString('N') + ".vtwr")
+    try {
+        & $uvCmd.Source run python $exporter --synthetic shift --profile Male --facing south --grid 16 --out $tmpVtwr | Out-Null
+        $pyArgs = [object[]]@([string]$tmpVtwr, $null)
+        $pyLoaded = [bool]$tryLoadM.Invoke($null, $pyArgs)
+        $pyField = $pyArgs[1]
+        Assert-That 'Python-exported .vtwr loads in C# GarmentRemap' ($pyLoaded -and $null -ne $pyField -and $pyField.GridSize -eq 16 -and $pyField.ProfileKey -eq 'Male')
+        if ($pyLoaded) {
+            # du = -0.125 shifts 32px square right by +4 px (x=8..24 -> x=12..28)
+            [byte[]]$pyWarped = $warpM.Invoke($null, @($src, 32, 32, $pyField))
+            $idxShiftedIn = (16 * 32 + 25) * 4
+            $idxShiftedOut = (16 * 32 + 9) * 4
+            Assert-That 'Python->C# warp shifts opaque garment accurately' ($pyWarped[$idxShiftedIn] -eq 200 -and $pyWarped[$idxShiftedIn + 3] -eq 255) "got=$($pyWarped[$idxShiftedIn]),$($pyWarped[$idxShiftedIn+3])"
+            Assert-That 'Python->C# warp keeps transparent areas clear' ($pyWarped[$idxShiftedOut + 3] -eq 0) "got alpha=$($pyWarped[$idxShiftedOut+3])"
+        }
+    } finally {
+        if (Test-Path -LiteralPath $tmpVtwr) { Remove-Item -LiteralPath $tmpVtwr -Force -ErrorAction SilentlyContinue }
+    }
+}
+
 Complete-Tests
