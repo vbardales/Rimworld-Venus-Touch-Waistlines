@@ -115,6 +115,19 @@ $trunc = [byte[]]$encoded[0..($encoded.Length - 2)]
 $argsTrunc = @($trunc, $null, $null)
 Assert-That 'Truncated payload rejected safely' (-not [bool]$tryDecodeM.Invoke($null, $argsTrunc)) "err=$($argsTrunc[2])"
 
+# Unsupported format version (2), out-of-range gridSize (1), and invalid facing byte (9)
+$badVer = [byte[]]$encoded.Clone(); $badVer[4] = 2; $badVer[5] = 0
+$argsVer = @($badVer, $null, $null)
+Assert-That 'Unsupported version rejected safely' ((-not [bool]$tryDecodeM.Invoke($null, $argsVer)) -and ($argsVer[2] -match 'version')) "err=$($argsVer[2])"
+
+$badGrid = [byte[]]$encoded.Clone(); $badGrid[6] = 1; $badGrid[7] = 0
+$argsGrid = @($badGrid, $null, $null)
+Assert-That 'Out-of-range gridSize rejected safely' ((-not [bool]$tryDecodeM.Invoke($null, $argsGrid)) -and ($argsGrid[2] -match 'gridSize')) "err=$($argsGrid[2])"
+
+$badFacing = [byte[]]$encoded.Clone(); $badFacing[9 + 4] = 9
+$argsFace = @($badFacing, $null, $null)
+Assert-That 'Invalid facing byte rejected safely' ((-not [bool]$tryDecodeM.Invoke($null, $argsFace)) -and ($argsFace[2] -match 'facing')) "err=$($argsFace[2])"
+
 [string]$missingFile = [string](Join-Path $ModRoot 'Mod\RemapFields\does_not_exist.vtwr')
 $argsMiss = [object[]]@($missingFile, $null)
 Assert-That 'Missing file returns false safely' (-not [bool]$tryLoadM.Invoke($null, $argsMiss))
