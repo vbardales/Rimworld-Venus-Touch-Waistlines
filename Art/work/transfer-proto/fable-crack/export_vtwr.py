@@ -25,6 +25,15 @@ FLAG_VALID = 4
 
 FACING_MAP = {"north": 0, "east": 1, "south": 2}
 
+# Measured smallest clean grid size achieving p95 < 0.5 px at 512 px (Docs/ON-THE-FLY-REMAP-PIPELINE.md)
+RECOMMENDED_GRIDS = {
+    ("Male", "east"): 144,
+    ("Female", "south"): 192,
+    ("Female", "east"): 144,
+    ("Female", "north"): 192,
+    ("Thin_Female", "north"): 160,
+}
+
 
 def clamp_i16(val: float) -> int:
     q = int(round(val))
@@ -133,27 +142,29 @@ def main():
     p.add_argument("--body", help="WDI body name for reliefmap export (e.g. Male)")
     p.add_argument("--profile", default="Male", help="Target profileKey stored in header (default: Male or --body)")
     p.add_argument("--facing", choices=("north", "east", "south"), default="south")
-    p.add_argument("--grid", type=int, default=128, help="Grid size GxG (default: 128)")
+    p.add_argument("--grid", type=int, default=0, help="Grid size GxG (0 = use measured per-view optimum, default 128)")
     p.add_argument("--ease", type=int, default=28, help="Reliefmap ease px at 512 (default: 28)")
     p.add_argument("--out", required=True, help="Output .vtwr path")
     args = p.parse_args()
 
     if args.synthetic:
         profile = args.profile
-        du_q, dv_q, flags = build_synthetic_grid(args.synthetic, args.grid)
+        grid_size = args.grid if args.grid > 0 else 128
+        du_q, dv_q, flags = build_synthetic_grid(args.synthetic, grid_size)
     elif args.body:
         profile = args.body
-        du_q, dv_q, flags = build_from_reliefmap(args.body, args.facing, args.grid, args.ease)
+        grid_size = args.grid if args.grid > 0 else RECOMMENDED_GRIDS.get((args.body, args.facing), 128)
+        du_q, dv_q, flags = build_from_reliefmap(args.body, args.facing, grid_size, args.ease)
     else:
         p.error("Specify either --synthetic or --body")
 
-    blob = encode_vtwr(profile, args.facing, args.grid, du_q, dv_q, flags)
+    blob = encode_vtwr(profile, args.facing, grid_size, du_q, dv_q, flags)
     out_dir = os.path.dirname(os.path.abspath(args.out))
     if out_dir:
         os.makedirs(out_dir, exist_ok=True)
     with open(args.out, "wb") as fh:
         fh.write(blob)
-    print(f"Wrote {args.out} ({len(blob)} bytes, grid={args.grid}x{args.grid}, profile={profile}, facing={args.facing})")
+    print(f"Wrote {args.out} ({len(blob)} bytes, grid={grid_size}x{grid_size}, profile={profile}, facing={args.facing})")
 
 
 if __name__ == "__main__":

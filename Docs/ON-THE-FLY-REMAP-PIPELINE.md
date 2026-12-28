@@ -64,12 +64,37 @@ Running a thin-plate spline or 3D surface solver inside RimWorld on startup woul
 
 ---
 
-## 4. Verification Plan (Before Any In-Game Rollout)
+## 4. Verification Plan & Measured 24-View Precision Table (2026-12-28)
 
-- **Python side (Lot A):**
-  - Export `Male` (`south`, `east`, `north`) first from the active surface/relief model into `VTW_REMAP_V1`.
-  - Round-trip check: warp a synthetic grid + `ShirtBasic` + `LabCoat` through the quantized `64 × 64` grid and verify max error vs the full `512 × 512` float map (`< 0.5 px` p95).
-- **C# / Tests side (Lot B):**
-  - Implement pure-byte `GarmentRemap.Decode` and `GarmentRemap.Warp` in `Source/TailorMadeWaistlines/`.
-  - Add pure-byte unit tests in `Tests/` (identity field leaves texture byte-identical; known translation/scale shifts pixels accurately; transparent regions stay transparent; invalid/truncated field files fail safely without throwing in-game).
-  - Visual verification via Pickle boards on `Male` first, then the other 7 WDI bodies, before Virginie's verdict.
+Offline read-only benchmark on ZenZen (`reliefmap.build(body, facing, ease=28)` vs center-aligned `VTW_REMAP_V1` bilinear reconstruction at 512 px; zero WDI pixels copied, RimWorld not launched). Each view uses the smallest clean grid size in `{128, 144, 160, 192}` achieving **`p95 < 0.5 px`** at 512 px (`< 0.125 px` at 128 px vanilla):
+
+| Body | Facing | Grid | Size | p50 (512 px) | p95 (512 px) | max (512 px) | Visual check note |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| `Male` | `south` | 128 | 80.0 KB | 0.081 px | 0.273 px | 1.583 px | OK |
+| `Male` | `east` | 144 | 101.3 KB | 0.092 px | 0.454 px | 3.372 px | Watch local east kink (`max 3.372 px`) |
+| `Male` | `north` | 128 | 80.0 KB | 0.080 px | 0.264 px | 1.314 px | OK |
+| `Female` | `south` | 192 | 180.0 KB | 0.032 px | 0.405 px | 2.024 px | OK |
+| `Female` | `east` | 144 | 101.3 KB | 0.076 px | 0.450 px | 3.550 px | Watch local east kink (`max 3.550 px`) |
+| `Female` | `north` | 192 | 180.0 KB | 0.032 px | 0.437 px | 1.871 px | OK |
+| `Thin` | `south` | 128 | 80.0 KB | 0.059 px | 0.176 px | 0.454 px | OK |
+| `Thin` | `east` | 128 | 80.0 KB | 0.066 px | 0.197 px | 0.925 px | OK |
+| `Thin` | `north` | 128 | 80.0 KB | 0.059 px | 0.184 px | 0.728 px | OK |
+| `Fat` | `south` | 128 | 80.0 KB | 0.099 px | 0.337 px | 1.613 px | OK |
+| `Fat` | `east` | 128 | 80.0 KB | 0.109 px | 0.401 px | 2.750 px | OK |
+| `Fat` | `north` | 128 | 80.0 KB | 0.095 px | 0.318 px | 1.692 px | OK |
+| `Hulk` | `south` | 128 | 80.0 KB | 0.088 px | 0.347 px | 2.786 px | OK |
+| `Hulk` | `east` | 128 | 80.0 KB | 0.106 px | 0.483 px | 4.811 px | Watch local east kink (`max 4.811 px`) |
+| `Hulk` | `north` | 128 | 80.0 KB | 0.089 px | 0.350 px | 1.829 px | OK |
+| `Thin_Female` | `south` | 128 | 80.0 KB | 0.078 px | 0.494 px | 2.852 px | OK |
+| `Thin_Female` | `east` | 128 | 80.0 KB | 0.079 px | 0.240 px | 1.045 px | OK |
+| `Thin_Female` | `north` | 160 | 125.0 KB | 0.054 px | 0.495 px | 2.095 px | OK |
+| `Fat_Female` | `south` | 128 | 80.0 KB | 0.104 px | 0.368 px | 1.823 px | OK |
+| `Fat_Female` | `east` | 128 | 80.0 KB | 0.118 px | 0.475 px | 2.744 px | OK |
+| `Fat_Female` | `north` | 128 | 80.0 KB | 0.104 px | 0.350 px | 1.938 px | OK |
+| `Hulk_Female` | `south` | 128 | 80.0 KB | 0.109 px | 0.463 px | 3.415 px | Watch local south kink (`max 3.415 px`) |
+| `Hulk_Female` | `east` | 128 | 80.0 KB | 0.116 px | 0.426 px | 1.578 px | OK |
+| `Hulk_Female` | `north` | 128 | 80.0 KB | 0.104 px | 0.442 px | 3.365 px | Watch local north kink (`max 3.365 px`) |
+
+- **Total footprint (all 24 views):** ~2.16 MB uncompressed (19×128, 2×144, 1×160, 2×192), zero WDI pixels.
+- **Offline tests (`Tests/Rule-GarmentRemap.ps1`):** 13/13 green (C# `GarmentRemap.Decode`/`Encode`/`Warp` + Python `export_vtwr.py` → `.vtwr` → C# cross-language verification).
+- **Remaining in-game check (blocked on VTW test queue reopening):** visual validation by Virginie on `ShirtBasic`, `LabCoat`, non-WDI pawns skipped via `WdiVisualProfiles.ForPawn`, and `ClipToBody` fallback when `.vtwr` is absent.
