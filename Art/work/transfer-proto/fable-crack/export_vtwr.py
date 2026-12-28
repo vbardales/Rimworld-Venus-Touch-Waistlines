@@ -91,32 +91,38 @@ def build_synthetic_grid(mode: str, grid_size: int):
 
 
 def build_from_reliefmap(body: str, facing_name: str, grid_size: int, ease: int):
-    """Sample reliefmap.build(body, facing, ease) onto a GxG normalized UV grid (zero pixels kept)."""
+    """Sample reliefmap.build(body, facing, ease) onto a GxG center-aligned UV grid (zero pixels kept)."""
     import numpy as np
+    from scipy import ndimage as ndi
     import reliefmap as rm
 
     res = rm.build(body, facing_name, ease=ease)
     Xs, Ys, Dw, mw = res["Xs"], res["Ys"], res["D"], res["mw"]
     n = Xs.shape[0]
+    coords_1d = np.linspace(0.0, 1.0, grid_size) * n - 0.5
+    gy_c, gx_c = np.meshgrid(coords_1d, coords_1d, indexing="ij")
+    sx_g = ndi.map_coordinates(np.nan_to_num(Xs), [gy_c, gx_c], order=1, mode="nearest")
+    sy_g = ndi.map_coordinates(np.nan_to_num(Ys), [gy_c, gx_c], order=1, mode="nearest")
+    dw_g = ndi.map_coordinates(Dw.astype(float), [gy_c, gx_c], order=0, mode="nearest") > 0.5
+    mw_g = ndi.map_coordinates(mw.astype(float), [gy_c, gx_c], order=0, mode="nearest") > 0.5
+
     du_q = []
     dv_q = []
     flags = []
     for iy in range(grid_size):
         v = iy / (grid_size - 1)
-        py = int(round(v * (n - 1)))
         for ix in range(grid_size):
             u = ix / (grid_size - 1)
-            px = int(round(u * (n - 1)))
-            if not bool(Dw[py, px]) or not (np.isfinite(Xs[py, px]) and np.isfinite(Ys[py, px])):
+            if not bool(dw_g[iy, ix]):
                 du_q.append(0)
                 dv_q.append(0)
                 flags.append(0)
             else:
-                su = float(Xs[py, px]) / float(n)
-                sv = float(Ys[py, px]) / float(n)
+                su = (float(sx_g[iy, ix]) + 0.5) / float(n)
+                sv = (float(sy_g[iy, ix]) + 0.5) / float(n)
                 du_q.append(clamp_i16((su - u) * UV_QUANT_SCALE))
                 dv_q.append(clamp_i16((sv - v) * UV_QUANT_SCALE))
-                fl = FLAG_VALID | (FLAG_INSIDE_BODY if bool(mw[py, px]) else FLAG_EASE_BAND)
+                fl = FLAG_VALID | (FLAG_INSIDE_BODY if bool(mw_g[iy, ix]) else FLAG_EASE_BAND)
                 flags.append(fl)
     return du_q, dv_q, flags
 
@@ -127,7 +133,7 @@ def main():
     p.add_argument("--body", help="WDI body name for reliefmap export (e.g. Male)")
     p.add_argument("--profile", default="Male", help="Target profileKey stored in header (default: Male or --body)")
     p.add_argument("--facing", choices=("north", "east", "south"), default="south")
-    p.add_argument("--grid", type=int, default=64, help="Grid size GxG (default: 64)")
+    p.add_argument("--grid", type=int, default=128, help="Grid size GxG (default: 128)")
     p.add_argument("--ease", type=int, default=28, help="Reliefmap ease px at 512 (default: 28)")
     p.add_argument("--out", required=True, help="Output .vtwr path")
     args = p.parse_args()
